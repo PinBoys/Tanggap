@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
 import 'dart:convert';
 
@@ -29,6 +30,19 @@ class _AnalisisAIAdminPageState extends State<AnalisisAIAdminPage> {
   Map<String, dynamic> summaryContent = {};
 
   int get selectedPeriodDays => selectedPeriod == '7 Hari' ? 7 : 30;
+
+  // Periode yang benar-benar digunakan untuk menghasilkan data yang sedang tampil.
+  // Ini sengaja dipisahkan dari selectedPeriod agar label tidak berubah sebelum
+  // admin menekan tombol Buat / Perbarui AI Summary.
+  int get resultPeriodDays {
+    final value = summaryData?['period_days'];
+    final days = value is num ? value.toInt() : int.tryParse(value?.toString() ?? '');
+    return days == 7 || days == 30 ? days! : selectedPeriodDays;
+  }
+
+  String get resultPeriod => '$resultPeriodDays Hari';
+
+  bool _isTrue(dynamic value) => value == true || value == 1 || value == '1';
 
   int get totalReports =>
       (summaryData?['total_reports'] as num?)?.toInt() ?? 0;
@@ -136,12 +150,12 @@ Future<void> _generateSummary() async {
         )
         .timeout(const Duration(seconds: 190));
 
-    // DEBUG: melihat respons asli dari server
-    debugPrint('========== AI SUMMARY DEBUG ==========');
-    debugPrint('PERIOD DAYS: $selectedPeriodDays');
-    debugPrint('GENERATE STATUS: ${response.statusCode}');
-    debugPrint('GENERATE BODY: ${response.body}');
-    debugPrint('======================================');
+    // Log hanya pada mode debug. Hindari mencetak seluruh isi respons
+    // yang mungkin memuat data laporan ketika aplikasi berjalan di produksi.
+    if (kDebugMode) {
+      debugPrint('AI SUMMARY status: ${response.statusCode}');
+      debugPrint('AI SUMMARY periode: $selectedPeriodDays hari');
+    }
 
     final decoded = jsonDecode(response.body);
 
@@ -181,7 +195,9 @@ Future<void> _generateSummary() async {
 
     _showMessage('AI Summary berhasil dibuat.');
   } catch (e) {
-    debugPrint('AI SUMMARY ERROR: $e');
+    if (kDebugMode) {
+      debugPrint('AI SUMMARY ERROR: $e');
+    }
 
     if (!mounted) return;
 
@@ -445,37 +461,115 @@ Future<void> _generateSummary() async {
 
   IconData _categoryIcon(String name) {
     final value = name.toLowerCase();
-    if (value.contains('jalan') || value.contains('transportasi')) {
-      return Icons.construction_rounded;
-    }
+
+    // Kondisi yang spesifik harus diperiksa sebelum kata umum seperti 'jalan'.
     if (value.contains('penerangan') || value.contains('listrik')) {
       return Icons.lightbulb_outline_rounded;
+    }
+    if (value.contains('drainase') || value.contains('banjir') || value.contains('air')) {
+      return Icons.water_drop_outlined;
     }
     if (value.contains('kebersihan') || value.contains('lingkungan')) {
       return Icons.eco_rounded;
     }
     if (value.contains('keamanan')) return Icons.shield_outlined;
     if (value.contains('pelayanan')) return Icons.people_alt_outlined;
-    if (value.contains('air') || value.contains('banjir')) {
-      return Icons.water_drop_outlined;
+    if (value.contains('jalan') || value.contains('transportasi')) {
+      return Icons.construction_rounded;
     }
+    if (value.contains('fasilitas umum')) return Icons.location_city_outlined;
+
     return Icons.category_outlined;
   }
 
   Color _categoryColor(String name) {
     final value = name.toLowerCase();
-    if (value.contains('jalan') || value.contains('transportasi')) {
-      return const Color(0xFF3976C5);
-    }
+
+    // Urutan dibuat sama dengan pemetaan ikon agar kategori tidak salah warna.
     if (value.contains('penerangan') || value.contains('listrik')) {
       return const Color(0xFFD69B24);
+    }
+    if (value.contains('drainase') || value.contains('banjir') || value.contains('air')) {
+      return const Color(0xFF3976C5);
     }
     if (value.contains('kebersihan') || value.contains('lingkungan')) {
       return const Color(0xFF21966A);
     }
     if (value.contains('keamanan')) return const Color(0xFFD45B5B);
     if (value.contains('pelayanan')) return const Color(0xFF8055C7);
+    if (value.contains('jalan') || value.contains('transportasi')) {
+      return const Color(0xFF3976C5);
+    }
+    if (value.contains('fasilitas umum')) return const Color(0xFF0C8A72);
+
     return primaryGreen;
+  }
+
+  Widget _buildVerificationIndicators(Map<String, dynamic> category) {
+    final needsCategoryReview = _isTrue(category['perlu_verifikasi_kategori']);
+    final needsReportReview = _isTrue(category['perlu_verifikasi_laporan']);
+
+    if (!needsCategoryReview && !needsReportReview) {
+      return const SizedBox.shrink();
+    }
+
+    return Padding(
+      padding: const EdgeInsets.only(top: 11),
+      child: Wrap(
+        spacing: 7,
+        runSpacing: 7,
+        children: [
+          if (needsCategoryReview)
+            _buildVerificationChip(
+              label: 'Kategori perlu ditinjau',
+              icon: Icons.category_outlined,
+              foreground: const Color(0xFF9A6410),
+              background: const Color(0xFFFFF4D9),
+              border: const Color(0xFFF0D99D),
+            ),
+          if (needsReportReview)
+            _buildVerificationChip(
+              label: 'Laporan perlu diperiksa',
+              icon: Icons.fact_check_outlined,
+              foreground: const Color(0xFFAD4D45),
+              background: const Color(0xFFFFEEEE),
+              border: const Color(0xFFF1C9C5),
+            ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildVerificationChip({
+    required String label,
+    required IconData icon,
+    required Color foreground,
+    required Color background,
+    required Color border,
+  }) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 6),
+      decoration: BoxDecoration(
+        color: background,
+        borderRadius: BorderRadius.circular(20),
+        border: Border.all(color: border),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(icon, size: 13, color: foreground),
+          const SizedBox(width: 5),
+          Text(
+            label,
+            style: TextStyle(
+              color: foreground,
+              fontSize: 9,
+              fontWeight: FontWeight.w700,
+            ),
+          ),
+        ],
+      ),
+    );
   }
 
   Widget _buildCategoryCard(Map<String, dynamic> category) {
@@ -527,7 +621,7 @@ Future<void> _generateSummary() async {
                     ),
                     const SizedBox(height: 5),
                     Text(
-                      '$count laporan dalam $selectedPeriod terakhir',
+                      '$count laporan dalam $resultPeriod terakhir',
                       style: const TextStyle(color: textGrey, fontSize: 10),
                     ),
                   ],
@@ -535,6 +629,7 @@ Future<void> _generateSummary() async {
               ),
             ],
           ),
+          _buildVerificationIndicators(category),
           const SizedBox(height: 11),
           Align(
             alignment: Alignment.centerRight,
@@ -545,7 +640,7 @@ Future<void> _generateSummary() async {
                   MaterialPageRoute(
                     builder: (_) => DetailAnalisisAIAdminPage(
                       categoryData: category,
-                      period: selectedPeriod,
+                      period: resultPeriod,
                       totalReports: totalReports,
                       overallSummary:
                           summaryContent['ringkasan_umum']?.toString() ?? '',
@@ -664,6 +759,27 @@ Future<void> _generateSummary() async {
                 ),
                 const SizedBox(height: 11),
                 _buildPeriodFilter(),
+                if (summaryData != null && selectedPeriodDays != resultPeriodDays) ...[
+                  const SizedBox(height: 8),
+                  Container(
+                    width: double.infinity,
+                    padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 9),
+                    decoration: BoxDecoration(
+                      color: const Color(0xFFFFF7E6),
+                      borderRadius: BorderRadius.circular(9),
+                      border: Border.all(color: const Color(0xFFF0DCA8)),
+                    ),
+                    child: const Text(
+                      'Periode pilihan belum diterapkan pada hasil yang tampil. Tekan '
+                      'Buat / Perbarui AI Summary untuk membuat analisis dengan periode baru.',
+                      style: TextStyle(
+                        color: Color(0xFF8A641C),
+                        fontSize: 10,
+                        height: 1.45,
+                      ),
+                    ),
+                  ),
+                ],
                 const SizedBox(height: 12),
                 SizedBox(
                   width: double.infinity,
@@ -785,7 +901,7 @@ Future<void> _generateSummary() async {
                   _buildSystemNote(),
                   const SizedBox(height: 8),
                   Text(
-                    'Periode data: ${summaryData?['date_from'] ?? '-'} s.d. ${summaryData?['date_to'] ?? '-'}',
+                    'Periode analisis ($resultPeriod): ${summaryData?['date_from'] ?? '-'} s.d. ${summaryData?['date_to'] ?? '-'}',
                     style: const TextStyle(color: textGrey, fontSize: 9),
                   ),
                 ],

@@ -55,9 +55,31 @@ class AnalisisAIController extends Controller
             $dateTo = Carbon::now();
             $dateFrom = Carbon::now()->subDays($periodDays);
 
-            // Mengambil laporan yang memiliki kategori
+            // Fungsi untuk menyamarkan email dan nomor telepon
+            $sanitizeText = static function ($value) {
+                $text = (string) ($value ?? '');
+
+                // Menyamarkan email
+                $text = preg_replace(
+                    '/[A-Z0-9._%+\-]+@[A-Z0-9.\-]+\.[A-Z]{2,}/i',
+                    '[EMAIL DISEMBUNYIKAN]',
+                    $text
+                );
+
+                // Menyamarkan nomor telepon
+                $text = preg_replace(
+                    '/(?:\+?62|0)[0-9\s\-]{8,15}/',
+                    '[NOMOR DISEMBUNYIKAN]',
+                    $text
+                );
+
+                return $text;
+            };
+
+            // Mengambil seluruh laporan dalam periode analisis
+            // LEFT JOIN digunakan agar laporan tanpa kategori tetap diambil
             $reports = DB::table('complaints')
-                ->join(
+                ->leftJoin(
                     'complaint_categories',
                     'complaints.category_id',
                     '=',
@@ -68,50 +90,72 @@ class AnalisisAIController extends Controller
                     $dateTo->copy()->endOfDay(),
                 ])
                 ->select(
+                    'complaints.id as complaint_id',
+                    'complaints.category_id',
                     'complaint_categories.name as category_name',
+                    'complaints.title',
                     'complaints.description',
+                    'complaints.address_note',
+                    'complaints.latitude',
+                    'complaints.longitude',
                     'complaints.created_at',
                     'complaints.status'
                 )
-                ->orderBy('complaints.created_at')
+                // Mengutamakan laporan terbaru
+                ->orderByDesc('complaints.created_at')
+                // Batas pengambilan data
                 ->limit(500)
                 ->get();
 
+            // Memeriksa apakah terdapat laporan dalam periode tersebut
             if ($reports->isEmpty()) {
                 return response()->json([
                     'status' => 'error',
-                    'message' => 'Belum ada laporan berkategori pada periode ini.',
+                    'message' => 'Belum ada laporan pada periode ini.',
                 ], 404);
             }
 
-            // Mengelompokkan laporan berdasarkan kategori
-            $groupedReports = $reports->groupBy('category_name');
+            // Menghitung jumlah laporan tanpa kategori
+            $uncategorizedCount = $reports->whereNull(
+                'category_id'
+            )->count();
+
+            // Mengelompokkan laporan berdasarkan ID kategori
+            $groupedReports = $reports->groupBy('category_id');
 
             $analysisData = [];
 
-            foreach ($groupedReports as $categoryName => $items) {
+            foreach ($groupedReports as $categoryId => $items) {
+                $firstReport = $items->first();
+
+                // Jika category_id kosong, masukkan ke kelompok khusus
+                $categoryName = $firstReport->category_name
+                    ?? 'Belum Dikategorikan';
+
                 $analysisData[] = [
+                    'category_id' => $categoryId,
                     'kategori' => $categoryName,
                     'jumlah_laporan' => $items->count(),
-                    'laporan' => $items->map(function ($item) {
-                        $description = (string) $item->description;
 
-                        // Menyamarkan email
-                        $description = preg_replace(
-                            '/[A-Z0-9._%+\-]+@[A-Z0-9.\-]+\.[A-Z]{2,}/i',
-                            '[EMAIL DISEMBUNYIKAN]',
-                            $description
-                        );
-
-                        // Menyamarkan nomor telepon
-                        $description = preg_replace(
-                            '/(?:\+?62|0)[0-9\s\-]{8,15}/',
-                            '[NOMOR DISEMBUNYIKAN]',
-                            $description
-                        );
-
+                    'laporan' => $items->map(function ($item) use ($sanitizeText) {
                         return [
-                            'deskripsi' => $description,
+                            'id_laporan' => $item->complaint_id,
+
+                            'judul' => $sanitizeText(
+                                $item->title
+                            ),
+
+                            'deskripsi' => $sanitizeText(
+                                $item->description
+                            ),
+
+                            'lokasi' => $sanitizeText(
+                                $item->address_note
+                            ),
+
+                            'latitude' => $item->latitude,
+                            'longitude' => $item->longitude,
+
                             'tanggal' => $item->created_at,
                             'status' => $item->status,
                         ];
@@ -119,12 +163,16 @@ class AnalisisAIController extends Controller
                 ];
             }
 
-            // Mengirim data ke Gemini
+            // Mengirim data laporan ke Gemini
             $aiResult = $gemini->generateSummary([
                 'periode' => $periodDays . ' hari',
                 'tanggal_mulai' => $dateFrom->toDateString(),
                 'tanggal_selesai' => $dateTo->toDateString(),
+
                 'total_laporan' => $reports->count(),
+
+                'total_laporan_tanpa_kategori' => $uncategorizedCount,
+
                 'data_kategori' => $analysisData,
             ]);
 
@@ -137,10 +185,12 @@ class AnalisisAIController extends Controller
                 'date_from' => $dateFrom->toDateString(),
                 'date_to' => $dateTo->toDateString(),
                 'total_reports' => $reports->count(),
+
                 'summary' => json_encode(
                     $aiResult,
                     JSON_UNESCAPED_UNICODE
                 ),
+
                 'model' => config('services.gemini.model'),
                 'created_at' => now(),
                 'updated_at' => now(),
