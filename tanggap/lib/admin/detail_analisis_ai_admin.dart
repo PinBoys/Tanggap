@@ -25,6 +25,21 @@ class DetailAnalisisAIAdminPage extends StatelessWidget {
   String get categoryName =>
       categoryData['nama_kategori']?.toString() ?? 'Kategori';
 
+  // Gunakan ringkasan dan kesimpulan milik kategori yang sedang dibuka.
+  // Jangan gunakan overallSummary/conclusion karena keduanya merupakan
+  // informasi global untuk seluruh kategori.
+  String get categorySummary =>
+      categoryData['ringkasan_kategori']?.toString().trim() ?? '';
+
+  String get categoryConclusion =>
+      categoryData['kesimpulan_kategori']?.toString().trim() ?? '';
+
+  bool get needsCategoryVerification =>
+      categoryData['perlu_verifikasi_kategori'] == true;
+
+  bool get needsReportVerification =>
+      categoryData['perlu_verifikasi_laporan'] == true;
+
   String get mainProblem =>
       categoryData['masalah_utama']?.toString() ??
       'Belum ada informasi masalah utama.';
@@ -47,6 +62,24 @@ class DetailAnalisisAIAdminPage extends StatelessWidget {
     final raw = categoryData['saran_tindak_lanjut'];
     if (raw is! List) return [];
     return raw.map((item) => item.toString()).toList();
+  }
+
+  Widget _verificationChip(String label, Color background, Color foreground) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 6),
+      decoration: BoxDecoration(
+        color: background,
+        borderRadius: BorderRadius.circular(20),
+      ),
+      child: Text(
+        label,
+        style: TextStyle(
+          color: foreground,
+          fontSize: 10,
+          fontWeight: FontWeight.w700,
+        ),
+      ),
+    );
   }
 
   Widget _buildSectionTitle(String title) {
@@ -293,30 +326,32 @@ class DetailAnalisisAIAdminPage extends StatelessWidget {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  const Row(
+                  Row(
                     children: [
-                      Icon(Icons.auto_awesome, color: primaryGreen, size: 19),
-                      SizedBox(width: 8),
-                      Text(
-                        'Ringkasan keseluruhan',
-                        style: TextStyle(
-                          color: darkGreen,
-                          fontWeight: FontWeight.w700,
-                          fontSize: 13,
+                      const Icon(Icons.auto_awesome, color: primaryGreen, size: 19),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: Text(
+                          'Ringkasan kategori: $categoryName',
+                          style: const TextStyle(
+                            color: darkGreen,
+                            fontWeight: FontWeight.w700,
+                            fontSize: 13,
+                          ),
                         ),
                       ),
                     ],
                   ),
                   const SizedBox(height: 12),
                   _bodyText(
-                    overallSummary.isEmpty
-                        ? 'Ringkasan umum belum tersedia.'
-                        : overallSummary,
+                    categorySummary.isEmpty
+                        ? 'Ringkasan khusus kategori ini belum tersedia. Silakan buat ulang AI Summary dari halaman Analisis AI.'
+                        : categorySummary,
                   ),
-                  if (conclusion.isNotEmpty) ...[
+                  if (categoryConclusion.isNotEmpty) ...[
                     const SizedBox(height: 12),
                     const Text(
-                      'Kesimpulan AI',
+                      'Kesimpulan Kategori',
                       style: TextStyle(
                         color: darkGreen,
                         fontWeight: FontWeight.w700,
@@ -324,7 +359,39 @@ class DetailAnalisisAIAdminPage extends StatelessWidget {
                       ),
                     ),
                     const SizedBox(height: 6),
-                    _bodyText(conclusion),
+                    _bodyText(categoryConclusion),
+                  ],
+                  if (needsCategoryVerification || needsReportVerification) ...[
+                    const SizedBox(height: 14),
+                    const Divider(color: Color(0xFFD2EBDD)),
+                    const SizedBox(height: 8),
+                    const Text(
+                      'Status Verifikasi',
+                      style: TextStyle(
+                        color: darkGreen,
+                        fontWeight: FontWeight.w700,
+                        fontSize: 12,
+                      ),
+                    ),
+                    const SizedBox(height: 8),
+                    Wrap(
+                      spacing: 8,
+                      runSpacing: 8,
+                      children: [
+                        if (needsCategoryVerification)
+                          _verificationChip(
+                            'Kategori perlu ditinjau',
+                            const Color(0xFFFFF4DC),
+                            const Color(0xFF9A6900),
+                          ),
+                        if (needsReportVerification)
+                          _verificationChip(
+                            'Laporan perlu diperiksa',
+                            const Color(0xFFFFEEEE),
+                            const Color(0xFFAD3030),
+                          ),
+                      ],
+                    ),
                   ],
                 ],
               ),

@@ -2,6 +2,8 @@
 
 use Illuminate\Support\Facades\Route;
 
+use App\Http\Controllers\Api\Admin\ComplaintCrudController;
+
 // AUTH
 use App\Http\Controllers\Api\Auth\AuthController;
 use App\Http\Controllers\Api\Auth\AdminAuthController;
@@ -20,6 +22,25 @@ use App\Http\Controllers\Api\Admin\ComplaintActionController;
 use App\Http\Controllers\Api\Admin\AnalisisAIController;
 
 
+Route::prefix('admin/crud')->group(function () {
+    Route::apiResource(
+        'complaints',
+        ComplaintCrudController::class
+    );
+});
+
+Route::get('/debug/routes', function () {
+    return collect(Route::getRoutes())
+        ->map(function ($route) {
+            return [
+                'method' => $route->methods(),
+                'uri' => $route->uri(),
+                'name' => $route->getName(),
+                'action' => $route->getActionName(),
+            ];
+        })
+        ->values();
+});
 
 // ================= AUTH USER =================
 Route::post('/register', [AuthController::class, 'register']);
