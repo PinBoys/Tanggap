@@ -9,6 +9,25 @@ use Illuminate\Support\Str;
 
 class ComplaintCrudController extends Controller
 {
+    /**
+     * Membuat ekspresi geometri PostGIS dari koordinat.
+     *
+     * ST_MakePoint menggunakan urutan:
+     * longitude, latitude.
+     */
+    private function makePointExpression($longitude, $latitude)
+    {
+        $longitude = json_encode((float) $longitude);
+        $latitude = json_encode((float) $latitude);
+
+        return DB::raw(
+            "ST_SetSRID(
+                ST_MakePoint({$longitude}, {$latitude}),
+                4326
+            )"
+        );
+    }
+
     // 1. GET: Menampilkan seluruh pengaduan
     public function index()
     {
@@ -56,8 +75,10 @@ class ComplaintCrudController extends Controller
             'address_note' => 'nullable|string',
             'status' => 'nullable|in:PENDING,DIPROSES,SELESAI',
             'is_anonymous' => 'nullable|boolean',
-            'latitude' => 'nullable|numeric',
-            'longitude' => 'nullable|numeric',
+
+            // Koordinat wajib karena location di database NOT NULL.
+            'latitude' => 'required|numeric|between:-90,90',
+            'longitude' => 'required|numeric|between:-180,180',
         ]);
 
         $id = (string) Str::uuid();
@@ -73,8 +94,15 @@ class ComplaintCrudController extends Controller
             'address_note' => $validated['address_note'] ?? null,
             'status' => $validated['status'] ?? 'PENDING',
             'is_anonymous' => $validated['is_anonymous'] ?? false,
-            'latitude' => $validated['latitude'] ?? null,
-            'longitude' => $validated['longitude'] ?? null,
+
+            // Mengisi kolom PostGIS location.
+            'location' => $this->makePointExpression(
+                $validated['longitude'],
+                $validated['latitude']
+            ),
+
+            'latitude' => $validated['latitude'],
+            'longitude' => $validated['longitude'],
             'created_at' => $now,
             'updated_at' => $now,
         ]);
@@ -111,8 +139,9 @@ class ComplaintCrudController extends Controller
             'address_note' => 'sometimes|nullable|string',
             'status' => 'sometimes|in:PENDING,DIPROSES,SELESAI',
             'is_anonymous' => 'sometimes|boolean',
-            'latitude' => 'sometimes|nullable|numeric',
-            'longitude' => 'sometimes|nullable|numeric',
+
+            'latitude' => 'sometimes|required|numeric|between:-90,90',
+            'longitude' => 'sometimes|required|numeric|between:-180,180',
         ]);
 
         if (empty($validated)) {
@@ -122,11 +151,37 @@ class ComplaintCrudController extends Controller
             ], 422);
         }
 
-        $validated['updated_at'] = now();
+        $updates = $validated;
+
+        // Jika koordinat berubah, geometri PostGIS juga harus diperbarui.
+        if (
+            array_key_exists('latitude', $validated) ||
+            array_key_exists('longitude', $validated)
+        ) {
+            $latitude = $validated['latitude'] ?? $complaint->latitude;
+            $longitude = $validated['longitude'] ?? $complaint->longitude;
+
+            if ($latitude === null || $longitude === null) {
+                return response()->json([
+                    'status' => 'error',
+                    'message' => 'Latitude dan longitude harus tersedia untuk memperbarui lokasi.',
+                ], 422);
+            }
+
+            $updates['latitude'] = $latitude;
+            $updates['longitude'] = $longitude;
+
+            $updates['location'] = $this->makePointExpression(
+                $longitude,
+                $latitude
+            );
+        }
+
+        $updates['updated_at'] = now();
 
         DB::table('complaints')
             ->where('id', $id)
-            ->update($validated);
+            ->update($updates);
 
         $updatedComplaint = DB::table('complaints')
             ->where('id', $id)
