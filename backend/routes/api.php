@@ -113,9 +113,9 @@ Route::middleware(['auth:sanctum', 'role:admin'])->group(function () {
     Route::get('/admin/analisis-ai', [AnalisisAIController::class, 'index']);
     Route::post('/admin/analisis-ai/generate', [AnalisisAIController::class, 'generate']);
 
-    Route::get('/test-http-status', function () {
+});
+Route::get('/test-http-status', function () {
     return response()->json([
         'message' => 'Testing HTTP 401',
     ], 401);
-});
 });
